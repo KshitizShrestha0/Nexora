@@ -18,16 +18,19 @@ const app = express();
 
 const allowedOrigins = [
     process.env.FRONTEND_URL,
+    "https://nexora-phi-lyart.vercel.app",
+    "https://nexora-2yv7ptvrn-kshitiz-shrestha-s-projects.vercel.app",
 ].filter(Boolean);
 
 app.use(
     cors({
         origin: (origin, callback) => {
             if (!origin || allowedOrigins.includes(origin)) {
-                callback(null, true);
-            } else {
-                callback(new Error("Not allowed by CORS"));
+                return callback(null, true);
             }
+
+            console.log("Blocked CORS Origin:", origin);
+            return callback(new Error("Not allowed by CORS"));
         },
         credentials: true,
         methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
