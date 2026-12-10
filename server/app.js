@@ -18,6 +18,7 @@ const app = express();
 
 const allowedOrigins = [
     process.env.FRONTEND_URL,
+    "http://localhost:5173",
     "https://nexora-phi-lyart.vercel.app",
     "https://nexora-2yv7ptvrn-kshitiz-shrestha-s-projects.vercel.app",
 ].filter(Boolean);
