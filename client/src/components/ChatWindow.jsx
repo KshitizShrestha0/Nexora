@@ -371,7 +371,7 @@ function ChatWindow({ selectedUser, setSelectedUser }) {
             <MessageCircle size={42} className="text-[#087E78]" />
           </div>
           <h2 className="text-2xl font-bold text-[#183536] mt-6">
-            Welcome to Harbor Chat
+            Welcome to Nexora
           </h2>
           <p className="text-[#718482] mt-2 max-w-xs mx-auto">
             Select a contact from your conversations to start messaging.
