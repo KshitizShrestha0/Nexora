@@ -1,0 +1,544 @@
+//message controller
+import { catchAsyncError } from "../middlewares/catchAsyncError.middleware.js"
+import { User } from "../models/user.model.js";
+import { Message } from "../models/message.model.js";
+import { v2 as cloudinary } from "cloudinary";
+import { getReceiverSocketId, io } from "../utils/socket.js";
+
+
+export const getAllUsers = catchAsyncError(async (req, res, next) => {
+    const myId = req.user._id;
+
+    const filteredUsers = await User.find({
+        _id: { $ne: myId }
+    }).select("-password");
+
+    res.status(200).json({
+        success: true,
+        users: filteredUsers,
+    });
+});
+
+export const getMessages = catchAsyncError(async (req, res, next) => {
+    const receiverId = req.params.id;
+    const myId = req.user._id;
+    const receiver = await User.findById(receiverId);
+    if (!receiver) {
+        return res.status(404).json({
+            success: false,
+            message: "Receiver Id invalid.",
+        });
+    }
+    const messages = await Message.find({
+        $or: [
+            { senderId: myId, receiverId: receiverId },
+            { senderId: receiverId, receiverId: myId },
+        ],
+    }).sort({ createdAt: 1 });
+    res.status(200).json({
+        success: true,
+        messages,
+    });
+
+});
+
+
+export const sendMessage = catchAsyncError(async (req, res, next) => {
+    const { text } = req.body;
+    const media = req.files?.media;
+    const { id: receiverId } = req.params;
+    const senderId = req.user._id;
+    const receiver = await User.findById(receiverId);
+    if (!receiver) {
+        return res.status(404).json({
+            success: false,
+            message: "Receiver Id invalid.",
+        });
+    }
+    const sanitizedText = text?.trim() || "";
+    if (!sanitizedText && !media) {
+        return res.status(400).json({
+            success: false,
+            message: "Cannot send empty message.",
+        });
+    }
+
+    let mediaUrl = "";
+    if (media) {
+        try {
+            const uploadResponse = await cloudinary.uploader.upload(media.tempFilePath, {
+                resource_type: "auto", // auto detects the file type (image, video, etc.)
+                folder: "chat-app-media",
+                transformation: [
+                    { width: 1080, height: 1080, crop: "limit" },
+                    { quality: "auto" },
+                    { fetch_format: "auto" }
+                ],
+            });
+            mediaUrl = uploadResponse?.secure_url;
+        } catch (error) {
+            console.error(" Cloudinary upload error :", error);
+            return res.status(500).json({
+                success: false,
+                message: error.message,
+            });
+        }
+
+    }
+
+    const newMessage = await Message.Create({
+        senderId,
+        receiverId,
+        text: sanitizedText,
+        media: mediaUrl,
+    });
+
+    const receiverSocketId = getReceiverSocketId(receiverId)
+    if (receiverSocketId) {
+        io.to(receiverSocketId).emit("new message", newMessage)
+    }
+    res.status(201).json(newMessage);
+});
+
+//user controller
+
+import { catchAsyncError } from "../middlewares/catchAsyncError.middleware.js";
+import bcrypt from "bcrypt";
+import { User } from "../models/user.model.js";
+import { generateJWTToken } from "../utils/jwtToken.js";
+import { v2 as cloudinary } from "cloudinary";
+
+export const signup = catchAsyncError(async (req, res, next) => {
+    const { fullName, email, password } = req.body;
+    if (!fullName || !email || !password) {
+        return res.status(400).json({
+            success: false,
+            message: "Please provide complete details",
+        });
+    }
+
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+        return res.status(400).json({
+            success: false,
+            message: "invalid email format",
+        });
+    }
+
+    if (password.length < 8) {
+        return res.status(400).json({
+            success: false,
+            message: "Password must be at least 8 characters long",
+        });
+    }
+
+    const isemailExist = await User.findOne({ email });
+    if (isemailExist) {
+        return res.status(400).json({
+            success: false,
+            message: "Email already registered",
+        });
+    }
+
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const user = await User.create({
+        fullName,
+        email,
+        password: hashedPassword,
+        avatar: {
+            public_id: "",
+            url: "",
+        }
+    });
+
+    generateJWTToken(user, "User registered successfully", 201, res);
+
+
+});
+export const signin = catchAsyncError(async (req, res, next) => {
+    const { email, password } = req.body;
+    if (!email || !password) {
+        return res.status(400).json({
+            success: false,
+            message: "Please provide email and password",
+        });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+        return res.status(400).json({
+            success: false,
+            message: "invalid email format",
+        });
+    }
+
+    const user = await User.findOne({ email });
+    if (!user) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid credentials",
+        });
+    }
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    if (!isPasswordValid) {
+        return res.status(401).json({
+            success: false,
+            message: "Invalid credentials",
+        });
+    }
+    generateJWTToken(user, "User logged in successfully", 200, res);
+});
+export const signout = catchAsyncError(async (req, res, next) => {
+    res.status(200).cookie("token", "", {
+        httpOnly: true,
+        maxAge: 0,
+        sameSite: "strict",
+        secure: process.env.NODE_ENV !== "development" ? true : false,
+    })
+        .json({
+            success: true,
+            message: "User signed out successfully",
+
+        });
+
+});
+export const getUser = catchAsyncError(async (req, res, next) => {
+    const user = req.user;
+    res.status(200).json({
+        success: true,
+        user
+    });
+});
+export const updateProfile = catchAsyncError(async (req, res, next) => {
+    const { fullName, email } = req.body;
+    if (fullName?.trim().length === 0 || email?.trim().length === 0) {
+        return res.status(400).json({
+            success: false,
+            message: "Fullname and email can't be empty ",
+        });
+    }
+
+    const avatar = req.files?.avatar;
+    let cloudinaryResponse = {};
+
+    if (avatar) {
+    try {
+        console.log("Avatar received:", !!avatar);
+        console.log("Temp path:", avatar.tempFilePath);
+        console.log("File size:", avatar.size);
+        console.log("MIME type:", avatar.mimetype);
+
+        cloudinaryResponse = await cloudinary.uploader.upload(
+            avatar.tempFilePath,
+            {
+                folder: "chat-app-avatars",
+                resource_type: "image",
+            }
+        );
+
+        console.log("Upload successful:", {
+            public_id: cloudinaryResponse.public_id,
+            secure_url: cloudinaryResponse.secure_url,
+        });
+
+    } catch (error) {
+        console.error("Cloudinary error details:", {
+            message: error.message,
+            http_code: error.http_code,
+            name: error.name,
+            error: error.error,
+        });
+
+        return res.status(500).json({
+            success: false,
+            message: error.message,
+        });
+    }
+}if (avatar) {
+    try {
+        console.log("Avatar received:", !!avatar);
+        console.log("Temp path:", avatar.tempFilePath);
+        console.log("File size:", avatar.size);
+        console.log("MIME type:", avatar.mimetype);
+
+        cloudinaryResponse = await cloudinary.uploader.upload(
+            avatar.tempFilePath,
+            {
+                folder: "chat-app-avatars",
+                resource_type: "image",
+            }
+        );
+
+        console.log("Upload successful:", {
+            public_id: cloudinaryResponse.public_id,
+            secure_url: cloudinaryResponse.secure_url,
+        });
+
+    }catch (error) {
+    console.dir(error, { depth: null });
+
+    console.log("Response:", error.response);
+    console.log("Headers:", error.response?.headers);
+    console.log("Body:", error.response?.data);
+
+    return res.status(500).json({
+        success: false,
+        message: error.message,
+    });
+}
+}
+
+    let data = {
+        fullName,
+        email,
+    };
+
+    if (avatar && cloudinaryResponse?.public_id && cloudinaryResponse?.secure_url) {
+        data.avatar = {
+            public_id: cloudinaryResponse.public_id,
+            url: cloudinaryResponse.secure_url,
+        };
+    }
+
+    let user = await User.findByIdAndUpdate(req.user._id, data, {
+        new: true,
+        runValidators: true,
+    });
+
+    res.status(200).json({
+        success: true,
+        message: "profile updated successfully",
+        user,
+    })
+});
+
+// db.js
+import mongoose from "mongoose";
+
+export const connectDB = async () => {
+    try {
+        await mongoose.connect(process.env.MONGO_URI, {
+            dbName: "chat-app",
+        });
+
+        console.log("MongoDB connected successfully!");
+    } catch (error) {
+        console.error("MongoDB connection failed:", error.message);
+        throw error;
+    }
+};
+
+//auth.middleware
+
+import jwt from "jsonwebtoken";
+import { User } from "../models/user.model.js";
+import { catchAsyncError } from "./catchAsyncError.middleware.js";
+
+export const isAuthenticated = catchAsyncError(async (req, res, next) => {
+    const { token } = req.cookies;
+    if (!token) {
+        return res.status(401).json({
+            success: false,
+            message: "User not authenticated. please sign in. ",
+        });
+    }
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
+
+    if (!decoded) {
+        return res.status(500).json({
+            success: false,
+            message: "to token. please sign in again.",
+        });
+    }
+    const user = await User.findById(decoded.id);
+
+    req.user = user;
+    next();
+});
+
+///catchAsyncError.middleware
+export const catchAsyncError = (Func) => {
+
+    return (req, res, next) => {
+        Promise.resolve(Func(req, res, next)).catch(next);
+    };
+};
+
+//message.model
+import mongoose from "mongoose";
+
+const messageSchema = new mongoose.Schema({
+
+    senderId: {
+        type: mongoose.Schema.Types.ObjectId,// unique identifier for the sender
+        ref: "User",
+        required: true,
+    },
+    receiverId: {
+        type: mongoose.Schema.Types.ObjectId,// unique identifier for the receiver
+        ref: "User",
+        required: true,
+    },
+
+    text: String,
+    media: String,
+
+},
+    { timestamps: true, }
+);
+
+export const Message = mongoose.model("Message", messageSchema);
+
+/// user .model
+import mongoose from "mongoose";
+
+const userSchema = new mongoose.Schema({
+    fullName: {
+        type: String,
+        required: true,
+    },
+    email: {
+        type: String,
+        required: true,
+    },
+    password: {
+        type: String,
+        required: true,
+    },
+   
+    avatar: {
+    public_id: String,
+    url: String,
+},
+},
+    { timestamps: true }
+);
+
+export const User = mongoose.model("User", userSchema);
+
+///message.router
+import express from "express";
+import { getAllUsers, getMessages, sendMessage } from "../controller/message.controller.js";
+import { isAuthenticated } from "../middlewares/auth.middleware.js";
+const router = express.Router();
+
+router.get("/users", isAuthenticated, getAllUsers);
+router.get("/:id", isAuthenticated, getMessages);
+router.post("/send/:id", isAuthenticated, sendMessage);
+
+export default router;
+////uuser.router
+
+
+import express from "express";
+
+import {
+    signup,
+    signin,
+    signout,
+    getUser,
+    updateProfile
+} from "../controller/user.controller.js";
+import { isAuthenticated } from "../middlewares/auth.middleware.js";
+
+const router = express.Router();
+
+router.post("/sign-up", signup);
+router.post("/sign-in", signin);
+router.post("/sign-out", isAuthenticated, signout);
+router.get("/me", isAuthenticated, getUser);
+router.put("/update-profile", isAuthenticated, updateProfile);
+
+export default router;
+//// jwtToken
+import jwt from "jsonwebtoken";
+
+export const generateJWTToken = async (user, message, statusCode, res) => {
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET_KEY, {
+        expiresIn: process.env.JWT_EXPIRE,
+    });
+
+    return res
+        .status(statusCode)
+        .cookie("token", token, {
+            httpOnly: true,
+            maxAge: process.env.COOKIE_EXPIRE * 24 * 60 * 60 * 1000,
+            sameSite: "strict",
+            secure: process.env.NODE_ENV !== "development" ? true : false,
+        })
+        .json({
+            success: true,
+            message,
+            token,
+        });
+};
+//socket .js
+import { Server } from "socket.io";
+
+const userSocketMap = {};
+
+let io;
+
+export function initSocket(server) {
+    io = new Server(server, {
+        cors: {
+            origin: [process.env.FRONTEND_URL],
+        },
+    });
+
+    io.on("connection", (socket) => {
+        console.log("A user connected to the server:", socket.id)
+
+
+        const userId = socket.handshake.query.userId;
+
+        if (userId) userSocketMap[userId] = socket.id;
+
+        io.emit("getOnlineUsers", Object.keys(userSocketMap));
+        
+        socket.on("disconnect", () => {
+            console.log("A user disconnected from the server:", socket.id)
+            delete userSocketMap[userId];
+            io.emit("getOnlineUsers", Object.keys(userSocketMap));
+        });
+    });
+}
+
+export function getReceiverSocketId(UserId){
+    return userSocketMap[UserId]
+}
+
+export {io};
+/// server.js
+import app from "./app.js";
+import { v2 as cloudinary } from "cloudinary";
+import http from "http"
+import { initSocket } from "./utils/socket.js";
+
+
+
+cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+    debug: true,
+});
+
+
+cloudinary.api.ping()
+    .then(result => {
+        console.log("Cloudinary API connected:", result);
+    })
+    .catch(error => {
+        console.error("Cloudinary API error:", error);
+    });
+const server = http.createServer(app)
+initSocket(server)
+
+
+server.listen(process.env.PORT, () => {
+    console.log(`Server is running on PORT: ${process.env.PORT} in ${process.env.NODE_ENV} mode`);
+});
