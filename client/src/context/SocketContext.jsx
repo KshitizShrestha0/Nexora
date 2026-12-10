@@ -11,7 +11,9 @@ import { useAuth } from "./AuthContext.jsx";
 
 const SocketContext = createContext();
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || "http://localhost:4000";
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ||
+  "https://nexora-vyao.onrender.com";
 
 export const SocketProvider = ({ children }) => {
   const { user } = useAuth();
@@ -31,12 +33,18 @@ export const SocketProvider = ({ children }) => {
         userId: user._id,
       },
       withCredentials: true,
+      transports: ["websocket", "polling"],
     });
 
     setSocket(newSocket);
 
+    newSocket.on("connect", () => {
+      console.log("Socket connected:", newSocket.id);
+    });
+
     newSocket.on("getOnlineUsers", (users) => {
-      setOnlineUsers(users);
+      console.log("Online users:", users);
+      setOnlineUsers(users.map((id) => String(id)));
     });
 
     newSocket.on("connect_error", (error) => {
@@ -50,20 +58,21 @@ export const SocketProvider = ({ children }) => {
     };
   }, [user?._id]);
 
-  const value = {
-    socket,
-    onlineUsers,
-    isOnline: (userId) =>
-      onlineUsers.includes(String(userId)),
+  const isOnline = (userId) => {
+    return onlineUsers.includes(String(userId));
   };
 
   return (
-    <SocketContext.Provider value={value}>
+    <SocketContext.Provider
+      value={{
+        socket,
+        onlineUsers,
+        isOnline,
+      }}
+    >
       {children}
     </SocketContext.Provider>
   );
 };
 
-export const useSocket = () => {
-  return useContext(SocketContext);
-};
+export const useSocket = () => useContext(SocketContext);
