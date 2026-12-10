@@ -19,7 +19,7 @@ import ProfileModal from "./ProfileModal.jsx";
 const API = import.meta.env.VITE_API_URL;
 
 function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { onlineUsers, socket } = useSocket();
   const navigate = useNavigate();
 
@@ -50,9 +50,10 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
     if (!socket) return;
 
     const handleNewMessage = (message) => {
-      const senderId = String(message.senderId);
+      const senderId = String(message.senderId?._id || message.senderId);
+      const receiverId = String(message.receiverId?._id || message.receiverId);
 
-      if (String(message.receiverId) !== String(user?._id)) return;
+      if (receiverId !== String(user?._id)) return;
       if (String(selectedUser?._id) === senderId) return;
 
       setUsers((previousUsers) =>
@@ -69,19 +70,8 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
 
     socket.on("new message", handleNewMessage);
 
-    return () => {
-      socket.off("new message", handleNewMessage);
-    };
+    return () => socket.off("new message", handleNewMessage);
   }, [socket, selectedUser?._id, user?._id]);
-
-  // Logout
-  const handleLogout = async () => {
-    try {
-      await logout();
-    } catch (error) {
-      console.error("Logout failed:", error);
-    }
-  };
 
   // Discover people
   const openConnections = () => {
@@ -123,6 +113,7 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
       <aside
         className={`
           fixed inset-y-0 left-0 z-50
+          h-[100dvh] lg:h-full
           w-[min(85vw,340px)]
           bg-[#10383B]
           border-r border-[#285052]
@@ -344,7 +335,6 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
         {/* BOTTOM PROFILE */}
         <div className="shrink-0 px-3 sm:px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] border-t border-white/10 bg-[#0D3033]">
           <div className="flex items-center gap-2.5 sm:gap-3">
-            {/* PROFILE PICTURE */}
             <button
               type="button"
               onClick={() => setShowProfile(true)}
@@ -364,7 +354,6 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
               )}
             </button>
 
-            {/* NAME AND EMAIL */}
             <button
               type="button"
               onClick={() => setShowProfile(true)}
@@ -378,7 +367,6 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
               </p>
             </button>
 
-            {/* SETTINGS */}
             <button
               type="button"
               onClick={() => setShowProfile(true)}
@@ -392,7 +380,6 @@ function Sidebar({ selectedUser, setSelectedUser, mobileOpen, setMobileOpen }) {
         </div>
       </aside>
 
-      {/* PROFILE MODAL */}
       {showProfile && (
         <ProfileModal onClose={() => setShowProfile(false)} />
       )}
