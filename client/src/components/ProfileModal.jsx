@@ -1,17 +1,10 @@
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import axios from "axios";
 import {
-  Camera,
-  ArrowLeft,
-  Loader2,
-  LogOut,
-  UserRound,
-  Mail,
-  CalendarDays,
-  ShieldCheck,
-  CheckCircle2,
-  X,
+  ArrowLeft, Camera, Loader2, LogOut,
+  CheckCircle2, UserRound, Mail, CalendarDays, ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
@@ -23,7 +16,6 @@ function ProfileModal({ onClose }) {
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.fullName || "");
-  const [email] = useState(user?.email || "");
   const [avatar, setAvatar] = useState(null);
   const [preview, setPreview] = useState(user?.avatar?.url || "");
   const [loading, setLoading] = useState(false);
@@ -33,9 +25,7 @@ function ProfileModal({ onClose }) {
 
   useEffect(() => {
     return () => {
-      if (preview?.startsWith("blob:")) {
-        URL.revokeObjectURL(preview);
-      }
+      if (preview.startsWith("blob:")) URL.revokeObjectURL(preview);
     };
   }, [preview]);
 
@@ -65,7 +55,7 @@ function ProfileModal({ onClose }) {
       await logout();
       onClose();
       navigate("/");
-    } catch (err) {
+    } catch {
       setError("Failed to logout. Please try again.");
       setLogoutLoading(false);
     }
@@ -86,10 +76,7 @@ function ProfileModal({ onClose }) {
 
       const formData = new FormData();
       formData.append("fullName", fullName.trim());
-
-      if (avatar) {
-        formData.append("avatar", avatar);
-      }
+      if (avatar) formData.append("avatar", avatar);
 
       const { data } = await axios.put(
         `${API}/user/update-profile`,
@@ -100,8 +87,6 @@ function ProfileModal({ onClose }) {
       setUser(data.user);
       setSuccess("Profile updated successfully.");
       setAvatar(null);
-
-      setTimeout(() => onClose(), 1200);
     } catch (err) {
       setError(err.response?.data?.message || "Failed to update profile.");
     } finally {
@@ -109,84 +94,75 @@ function ProfileModal({ onClose }) {
     }
   };
 
-  const initials =
-    fullName
-      .trim()
-      .split(" ")
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((word) => word[0]?.toUpperCase())
-      .join("") || "U";
+  const initials = fullName.trim().split(/\s+/).filter(Boolean)
+    .slice(0, 2).map((word) => word[0].toUpperCase()).join("") || "U";
 
   const memberSince = user?.createdAt
     ? new Date(user.createdAt).toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
+        year: "numeric", month: "long", day: "numeric",
       })
     : "N/A";
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#10383B]/70 backdrop-blur-md p-4 sm:p-6">
+  const inputClass =
+    "mt-2.5 h-14 w-full rounded-xl border border-[#DCE5E3] bg-white px-5 text-base text-[#183536] outline-none transition placeholder:text-[#A0AEAB] focus:border-[#0A635E] focus:ring-4 focus:ring-[#0A635E]/10";
 
-      <div className="relative my-auto w-full max-w-[470px] overflow-hidden rounded-[28px] border border-[#D8E9E5] bg-[#F7FAF9] shadow-2xl">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-[#10383B]/40 px-4 py-6 backdrop-blur-md sm:px-6 lg:pl-[320px] xl:pl-[350px]">
 
-        {/* Top Header */}
-        <div className="relative overflow-hidden bg-[#10383B] px-6 pb-12 pt-6 sm:px-8">
-          <div className="absolute -right-12 -top-16 h-48 w-48 rounded-full bg-[#087E78]/30 blur-2xl" />
-          <div className="absolute -bottom-20 -left-12 h-40 w-40 rounded-full bg-[#65D4C5]/10 blur-2xl" />
+      <div className="my-auto w-full max-w-[540px] overflow-hidden rounded-[30px] border border-white/80 bg-[#F9FBFA] shadow-[0_25px_80px_-20px_rgba(16,56,59,0.25)]">
 
-          <div className="relative flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-medium text-white/90 transition hover:bg-white/20"
-            >
-              <ArrowLeft size={16} />
-              Back to chats
-            </button>
+        {/* Header */}
+        <div className="border-b border-[#E8EFED] px-7 py-7 sm:px-9">
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#71817D] transition hover:text-[#087E78]"
+          >
+            <ArrowLeft size={19} />
+            Back to chats
+          </button>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl p-2 text-white/70 transition hover:bg-white/10 hover:text-white"
-            >
-              <X size={19} />
-            </button>
-          </div>
-
-          <div className="relative mt-7">
-            <p className="text-xs font-semibold uppercase tracking-[2px] text-[#65D4C5]">
+          <div className="mt-7">
+            <p className="text-xs font-bold uppercase tracking-[2px] text-[#087E78]">
               Account settings
             </p>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">
-              Your Profile
+            <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#183536]">
+              Your profile
             </h1>
-            <p className="mt-2 text-sm text-teal-100/65">
+            <p className="mt-2 text-sm text-[#899A96]">
               Manage your personal information.
             </p>
           </div>
         </div>
 
-        {/* Profile Content */}
-        <div className="relative px-6 pb-7 sm:px-8">
+        <div className="px-7 py-8 sm:px-9">
 
-          {/* Avatar */}
-          <div className="-mt-9 mb-7 flex items-end justify-between">
-            <div className="relative flex h-[86px] w-[86px] items-center justify-center overflow-hidden rounded-[25px] border-[5px] border-[#F7FAF9] bg-[#087E78] text-2xl font-bold text-white shadow-lg">
+          {/* Centered Profile Avatar */}
+          <div className="mb-9 flex flex-col items-center text-center">
+            <div className="relative h-32 w-32 overflow-hidden rounded-full border-4 border-white bg-[#087E78] text-3xl font-bold text-white shadow-lg ring-4 ring-[#E8F4F1]">
               {preview ? (
                 <img
                   src={preview}
                   alt="Profile"
-                  className="h-full w-full object-cover"
+                  className="h-full w-full rounded-full object-cover"
                 />
               ) : (
-                initials
+                <div className="flex h-full w-full items-center justify-center">
+                  {initials}
+                </div>
               )}
             </div>
 
-            <label className="mb-1 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#CFE3DE] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#176B69] shadow-sm transition hover:border-[#087E78] hover:bg-[#EAF5F2]">
-              <Camera size={16} />
+            <h2 className="mt-5 text-xl font-bold text-[#183536]">
+              {fullName || "Your profile"}
+            </h2>
+
+            <p className="mt-1.5 text-sm text-[#899A96]">
+              {user?.email}
+            </p>
+
+            <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#D8E5E1] bg-white px-5 py-3 text-sm font-semibold text-[#176B69] shadow-sm transition hover:border-[#087E78] hover:bg-[#F0F8F6]">
+              <Camera size={18} />
               Change photo
               <input
                 type="file"
@@ -195,125 +171,127 @@ function ProfileModal({ onClose }) {
                 className="hidden"
               />
             </label>
+
+            <p className="mt-2.5 text-xs text-[#9BAAA6]">
+              JPG, PNG or WebP · Max 5 MB
+            </p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          {/* Form */}
+          <form onSubmit={handleSubmit} className="space-y-6">
 
-            {/* Full Name */}
             <div>
-              <label className="mb-2 flex items-center gap-2 text-xs font-bold text-[#315352]">
-                <UserRound size={15} className="text-[#087E78]" />
+              <label className="flex items-center gap-2 text-sm font-bold text-[#315352]">
+                <UserRound size={18} className="text-[#087E78]" />
                 Full name
               </label>
 
               <input
-                type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Enter your full name"
                 required
-                className="h-12 w-full rounded-xl border border-[#DCE8E5] bg-white px-4 text-sm font-medium text-[#183536] outline-none transition placeholder:font-normal placeholder:text-[#A4B4B0] focus:border-[#087E78] focus:ring-4 focus:ring-[#087E78]/10"
+                className={inputClass}
               />
             </div>
 
-            {/* Email */}
             <div>
-              <label className="mb-2 flex items-center gap-2 text-xs font-bold text-[#315352]">
-                <Mail size={15} className="text-[#087E78]" />
+              <label className="flex items-center gap-2 text-sm font-bold text-[#315352]">
+                <Mail size={18} className="text-[#087E78]" />
                 Email address
               </label>
 
-              <div className="flex h-12 items-center gap-3 rounded-xl border border-[#DCE8E5] bg-[#EDF3F1] px-4">
+              <div className="relative">
                 <input
-                  type="email"
-                  value={email}
+                  value={user?.email || ""}
                   readOnly
-                  className="min-w-0 flex-1 bg-transparent text-sm text-[#718582] outline-none"
+                  className={`${inputClass} cursor-default bg-[#F0F4F2] pr-12 text-[#758782]`}
                 />
-                <ShieldCheck size={17} className="shrink-0 text-[#087E78]" />
+
+                <ShieldCheck
+                  size={19}
+                  className="absolute right-4 top-[29px] text-[#087E78]"
+                />
               </div>
 
-              <p className="mt-2 text-[11px] text-[#91A5A0]">
-                Your email address is protected and cannot be changed here.
+              <p className="mt-2.5 text-xs text-[#9BAAA6]">
+                Your email address cannot be changed here.
               </p>
             </div>
 
             {/* Member Since */}
-            <div className="flex items-center gap-3 rounded-xl border border-[#DCE8E5] bg-white p-4">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E5F2EF] text-[#087E78]">
-                <CalendarDays size={19} />
+            <div className="flex items-center gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-5">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#E8F4F1] text-[#087E78]">
+                <CalendarDays size={22} />
               </div>
 
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#91A5A0]">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#9BAAA6]">
                   Member since
                 </p>
-                <p className="mt-1 text-sm font-semibold text-[#315352]">
+                <p className="mt-1.5 text-base font-semibold text-[#315352]">
                   {memberSince}
                 </p>
               </div>
             </div>
 
-            {/* Messages */}
             {error && (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-600">
+              <p className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-600">
                 {error}
-              </div>
+              </p>
             )}
 
             {success && (
-              <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-3 text-xs font-medium text-green-700">
-                <CheckCircle2 size={16} />
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-700">
+                <CheckCircle2 size={19} />
                 {success}
               </div>
             )}
 
-            {/* Save Button */}
             <button
               type="submit"
               disabled={loading || logoutLoading}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#087E78] text-sm font-bold text-white shadow-lg shadow-[#087E78]/15 transition hover:-translate-y-0.5 hover:bg-[#066C67] hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#087E78] text-base font-bold text-white shadow-lg shadow-[#087E78]/15 transition hover:-translate-y-0.5 hover:bg-[#066C67] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading ? (
                 <>
-                  <Loader2 size={17} className="animate-spin" />
+                  <Loader2 size={19} className="animate-spin" />
                   Saving changes...
                 </>
-              ) : (
-                "Save changes"
-              )}
+              ) : "Save changes"}
             </button>
           </form>
 
           {/* Logout */}
-          <div className="my-6 flex items-center gap-3">
-            <div className="h-px flex-1 bg-[#DCE8E5]" />
-            <span className="text-[10px] font-semibold uppercase tracking-widest text-[#9AAEAA]">
+          <div className="my-8 flex items-center gap-3">
+            <div className="h-px flex-1 bg-[#E2EBE8]" />
+            <span className="text-xs font-bold uppercase tracking-widest text-[#A0AEAA]">
               Account
             </span>
-            <div className="h-px flex-1 bg-[#DCE8E5]" />
+            <div className="h-px flex-1 bg-[#E2EBE8]" />
           </div>
 
           <button
             type="button"
             onClick={handleLogout}
             disabled={logoutLoading || loading}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white text-sm font-bold text-red-500 transition hover:border-red-300 hover:bg-red-50 disabled:opacity-50"
+            className="flex h-14 w-full items-center justify-center gap-2 rounded-xl border border-[#E5DCDC] bg-white text-base font-semibold text-[#C45C5C] transition hover:border-red-200 hover:bg-red-50 disabled:opacity-50"
           >
             {logoutLoading ? (
-              <Loader2 size={17} className="animate-spin" />
+              <Loader2 size={19} className="animate-spin" />
             ) : (
-              <LogOut size={17} />
+              <LogOut size={19} />
             )}
             {logoutLoading ? "Logging out..." : "Log out"}
           </button>
 
-          <p className="mt-6 text-center text-[10px] text-[#A0B2AE]">
+          <p className="mt-7 text-center text-xs font-medium text-[#A0AEAA]">
             Nexora · Connect Beyond Boundaries
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
