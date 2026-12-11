@@ -102,19 +102,18 @@ export const signin = catchAsyncError(async (req, res) => {
 
 // Signout
 export const signout = catchAsyncError(async (req, res) => {
-    res.status(200)
-        .cookie("token", "", {
-            httpOnly: true,
-            maxAge: 0,
-            sameSite: "strict",
-            secure: process.env.NODE_ENV !== "development",
-        })
-        .json({
-            success: true,
-            message: "User signed out successfully",
-        });
-});
+    res.clearCookie("token", {
+        httpOnly: true,
+        sameSite: "none",
+        secure: true,
+        path: "/",
+    });
 
+    res.status(200).json({
+        success: true,
+        message: "User signed out successfully",
+    });
+});
 // Get logged-in user
 export const getUser = catchAsyncError(async (req, res) => {
     res.status(200).json({
