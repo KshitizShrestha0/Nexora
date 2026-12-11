@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import {
@@ -88,7 +89,7 @@ function Connections() {
       },
       "connection request accepted": (data) => {
         setNotification(
-          `${data.fullName || "Someone"} accepted your connection request.`,
+          `${data.fullName || "Someone"} accepted your connection request.`
         );
         fetchData(false);
       },
@@ -103,11 +104,12 @@ function Connections() {
     };
 
     Object.entries(events).forEach(([event, handler]) =>
-      socket.on(event, handler),
+      socket.on(event, handler)
     );
+
     return () =>
       Object.entries(events).forEach(([event, handler]) =>
-        socket.off(event, handler),
+        socket.off(event, handler)
       );
   }, [socket, fetchData]);
 
@@ -138,6 +140,7 @@ function Connections() {
     if (u.requestStatus === "connected") return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
+
     return (
       u.fullName?.toLowerCase().includes(q) ||
       u.email?.toLowerCase().includes(q)
@@ -182,7 +185,9 @@ function Connections() {
 
     return (
       <div
-        className={`${sizeClass} ${getAvatarBg(user._id || user.fullName)} rounded-full flex items-center justify-center text-white font-semibold shrink-0 select-none ring-2 ring-white shadow-sm`}
+        className={`${sizeClass} ${getAvatarBg(
+          user._id || user.fullName
+        )} rounded-full flex items-center justify-center text-white font-semibold shrink-0 select-none ring-2 ring-white shadow-sm`}
       >
         {getInitials(user.fullName)}
       </div>
@@ -194,7 +199,10 @@ function Connections() {
       title: "Connections",
       subtitle: "People who want to connect with you.",
     },
-    sent: { title: "Connections", subtitle: "Requests you have sent." },
+    sent: {
+      title: "Connections",
+      subtitle: "Requests you have sent.",
+    },
     connections: {
       title: "Connections",
       subtitle: "People you are connected with.",
@@ -204,7 +212,7 @@ function Connections() {
   const renderMainList = () => {
     if (loading) {
       return (
-        <div className="flex items-center justify-center rounded-2xl border border-[#E2EBE8] bg-white  py-20 shadow-sm">
+        <div className="flex items-center justify-center rounded-2xl border border-[#E2EBE8] bg-white py-20 shadow-sm">
           <Loader2 className="animate-spin text-[#0A5C5B]" size={30} />
         </div>
       );
@@ -213,7 +221,7 @@ function Connections() {
     if (activeTab === "requests") {
       if (requests.length === 0) {
         return (
-          <div className="rounded-2xl border border-dashed border-[#D6E4E0] bg-white px-6 py-16  text-center shadow-sm">
+          <div className="rounded-2xl border border-dashed border-[#D6E4E0] bg-white px-6 py-16 text-center shadow-sm">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F4F1] text-[#0A5C5B]">
               <Users size={25} />
             </div>
@@ -236,7 +244,7 @@ function Connections() {
             return (
               <div
                 key={user._id}
-                className="group flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 sm:px-5 sm:py-5 shadow-sm transition duration-200 hover:border-[#B9D8D0] hover:shadow-md"
+                className="group flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 shadow-sm transition duration-200 hover:border-[#B9D8D0] hover:shadow-md sm:px-5 sm:py-5"
               >
                 <div className="flex min-w-0 items-center gap-4">
                   {renderAvatar(user)}
@@ -268,7 +276,7 @@ function Connections() {
                     </button>
                   </div>
                 ) : (
-                  <div className="flex shrink-0 items-center gap-2 ">
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
                       onClick={() => handleAction(user._id, "accept")}
                       disabled={busy}
@@ -313,10 +321,11 @@ function Connections() {
         <div className="space-y-3">
           {sentUsers.map((user) => {
             const busy = actionLoading === user._id;
+
             return (
               <div
                 key={user._id}
-                className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 sm:px-5 sm:py-5 shadow-sm transition hover:border-[#B9D8D0] hover:shadow-md"
+                className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 shadow-sm transition hover:border-[#B9D8D0] hover:shadow-md sm:px-5 sm:py-5"
               >
                 <div className="flex min-w-0 items-center gap-4">
                   {renderAvatar(user)}
@@ -367,7 +376,7 @@ function Connections() {
         {connections.map((user) => (
           <div
             key={user._id}
-            className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 sm:px-5 sm:py-5 shadow-sm transition hover:border-[#B9D8D0] hover:shadow-md"
+            className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 shadow-sm transition hover:border-[#B9D8D0] hover:shadow-md sm:px-5 sm:py-5"
           >
             <div className="flex min-w-0 items-center gap-4">
               {renderAvatar(user)}
@@ -411,43 +420,52 @@ function Connections() {
 
   return (
     <div className="flex min-h-screen w-full bg-[#F3F7F6] text-[#183536]">
-      <aside className="sticky top-0 flex h-screen w-16 shrink-0 flex-col items-center justify-between border-r border-white/10 bg-[#0B2A2C] py-5 text-white shadow-xl sm:w-[76px]">
-        <div className="flex flex-col items-center gap-7">
+      {/* SAME LEFT ICON RAIL AS CHAT SIDEBAR */}
+      <aside className="sticky top-0 flex h-screen w-12 shrink-0 flex-col items-center justify-between border-r border-white/[0.08] bg-[#082123] py-3.5 text-white">
+        <div className="flex flex-col items-center gap-4">
           <button
             type="button"
             onClick={() => navigate("/chat")}
             aria-label="Nexora home"
-            className="flex items-center justify-center rounded-xl transition hover:scale-105"
+            className="flex items-center justify-center rounded-lg"
           >
-            <NexoraMark className="h-9 w-9" />
+            <NexoraMark className="h-8 w-8" />
           </button>
-          <div className="h-px w-8 bg-white/10" />
+
           <button
+            type="button"
             onClick={() => navigate("/chat")}
-            aria-label="Chat"
-            className="flex h-11 w-11 items-center justify-center rounded-2xl text-[#9CA3AF] transition hover:bg-white/10 hover:text-white"
+            aria-label="Chats"
+            title="Chats"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8FA8AA] transition hover:bg-white/10 hover:text-white"
           >
-            <MessageSquare size={20} />
+            <MessageSquare size={17} />
           </button>
+
           <button
+            type="button"
             onClick={() => setActiveTab("requests")}
-            aria-label="Connections"
-            className="relative flex h-11 w-11 items-center justify-center rounded-2xl bg-[#176B69] text-white shadow-lg shadow-black/20 transition hover:bg-[#21827E]"
+            aria-label="Connections and requests"
+            title="Connections & requests"
+            className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-white transition"
           >
-            <Users size={20} />
+            <Users size={17} />
             {requests.length > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-[#0B2A2C] bg-[#F59E0B] px-1 text-[10px] font-bold text-[#111827]">
-                {requests.length}
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F59E0B] px-1 text-[10px] font-bold text-[#111827]">
+                {requests.length > 99 ? "99+" : requests.length}
               </span>
             )}
           </button>
         </div>
+
         <button
+          type="button"
           onClick={() => navigate("/profile")}
           aria-label="Profile"
-          className="flex h-11 w-11 items-center justify-center rounded-2xl text-[#9CA3AF] transition hover:bg-white/10 hover:text-white"
+          title="Profile"
+          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8FA8AA] transition hover:bg-white/10 hover:text-white"
         >
-          <UserRound size={20} />
+          <UserRound size={17} />
         </button>
       </aside>
 
@@ -520,11 +538,9 @@ function Connections() {
                 </div>
               </div>
 
-              {/* Only the list below the tabs is moved down */}
-              <div className="mt-24">{renderMainList()}</div>
+              <div className="mt-6">{renderMainList()}</div>
             </div>
 
-            {/* Right-side box stays in its original position */}
             <aside className="w-full overflow-hidden rounded-2xl border border-[#E2EBE8] bg-white shadow-sm">
               <div className="border-b border-[#E8EFED] px-5 py-5">
                 <div className="flex items-center gap-3">
