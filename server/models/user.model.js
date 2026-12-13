@@ -6,43 +6,58 @@ const userSchema = new mongoose.Schema(
         fullName: {
             type: String,
             required: true,
+            trim: true,
         },
-
         email: {
             type: String,
             required: true,
+            unique: true,
+            lowercase: true,
+            trim: true,
         },
-
         password: {
             type: String,
             required: true,
         },
-
+        isEmailVerified: {
+            type: Boolean,
+            default: true,
+        },
         avatar: {
             public_id: String,
             url: String,
         },
+        sentRequests: [{
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+        }],
+        receivedRequests: [{
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+        }],
+        connections: [{
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+        }],
 
-        sentRequests: [
-            {
-                type: mongoose.Schema.Types.ObjectId,
-                ref: "User",
+        trustedDevices: [{
+            tokenHash: {
+                type: String,
+                required: true,
             },
-        ],
-
-        receivedRequests: [
-            {
-                type: mongoose.Schema.Types.ObjectId,
-                ref: "User",
+            deviceName: {
+                type: String,
+                default: "Unknown Device",
             },
-        ],
-
-        connections: [
-            {
-                type: mongoose.Schema.Types.ObjectId,
-                ref: "User",
+            createdAt: {
+                type: Date,
+                default: Date.now,
             },
-        ],
+            lastUsedAt: {
+                type: Date,
+                default: Date.now,
+            },
+        }],
     },
     { timestamps: true }
 );
