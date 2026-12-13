@@ -1,18 +1,12 @@
 
-import nodemailer from "nodemailer";
+import { Resend } from "resend";
+
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const sendOTPEmail = async (email, otp) => {
-    const transporter = nodemailer.createTransport({
-        service: "gmail",
-        auth: {
-            user: process.env.EMAIL_USER,
-            pass: process.env.EMAIL_PASS,
-        },
-    });
-
     try {
-        const info = await transporter.sendMail({
-            from: `"Nexora" <${process.env.EMAIL_USER}>`,
+        const { data, error } = await resend.emails.send({
+            from: "Nexora <noreply@kshitizshrestha08.com.np>",
             to: email,
             subject: "Verify your Nexora account",
             html: `
@@ -25,8 +19,12 @@ export const sendOTPEmail = async (email, otp) => {
             `,
         });
 
-        console.log("OTP email sent successfully:", info.messageId);
-        return info;
+        if (error) {
+            throw new Error(error.message);
+        }
+
+        console.log("OTP email sent successfully:", data.id);
+        return data;
 
     } catch (error) {
         console.error("OTP EMAIL ERROR:", error.message);
