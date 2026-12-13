@@ -1,379 +1,415 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Search, X, Check, Loader2, Mail, UserPlus, Users } from "lucide-react";
 import axios from "axios";
-import { Users, MessageSquare, UserRound, Search, Check, Loader2, X } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useSocket } from "../context/SocketContext.jsx";
-import nexoraLogo from "../assets/nexora-logo.png";
 
 const API = import.meta.env.VITE_API_URL;
 
-function NexoraMark({ className = "w-8 h-8" }) {
-  return (
-    <div className={`relative overflow-hidden rounded-lg select-none ${className}`} title="Nexora">
-      <img src={nexoraLogo} alt="Nexora" draggable={false} className="absolute max-w-none mix-blend-lighten" style={{ width: "365%", height: "215%", left: "-31%", top: "-56%" }} />
+const ENDPOINTS = {
+  users: `${API}/connection/users`,
+  received: `${API}/connection/requests/received`,
+  action: (id, action) => `${API}/connection/${id}/${action}`,
+};
+
+const AVATAR_COLORS = ["#0F766E", "#4F46E5", "#B45309", "#9333EA", "#BE185D", "#0369A1"];
+
+const getAvatarColor = (name = "") =>
+  AVATAR_COLORS[[...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % AVATAR_COLORS.length];
+
+const getInitials = (name = "") =>
+  name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "U";
+
+const normalizeStatus = (person) => {
+  const status = String(person.requestStatus || person.connectionStatus || person.status || "none").toLowerCase();
+
+  if (["connected", "accepted", "friends"].includes(status)) return "connected";
+  if (["pending", "sent", "requested"].includes(status)) return "pending";
+  if (["received", "incoming"].includes(status)) return "received";
+
+  return "none";
+};
+
+function Avatar({ person, size = "w-11 h-11" }) {
+  const src = person.avatar?.url || person.avatar;
+
+  return src ? (
+    <img src={src} alt={person.fullName} className={`${size} shrink-0 rounded-full object-cover`} />
+  ) : (
+    <div
+      className={`${size} shrink-0 rounded-full flex items-center justify-center text-white text-sm font-semibold`}
+      style={{ background: getAvatarColor(person.fullName) }}
+    >
+      {getInitials(person.fullName)}
     </div>
   );
 }
 
 function Connections() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { socket } = useSocket();
-  const [activeTab, setActiveTab] = useState("requests");
-  const [users, setUsers] = useState([]);
-  const [requests, setRequests] = useState([]);
-  const [connections, setConnections] = useState([]);
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState("");
-  const [notification, setNotification] = useState("");
 
-  const fetchData = useCallback(async (showLoading = true) => {
+  const [tab, setTab] = useState(location.state?.tab === "requests" ? "requests" : "add");
+  const [query, setQuery] = useState("");
+  const [users, setUsers] = useState([]);
+  const [received, setReceived] = useState([]);
+  const [loadingRequests, setLoadingRequests] = useState(true);
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState("");
+
+  const fetchRequests = useCallback(async () => {
     try {
-      if (showLoading) setLoading(true);
-      const [u, r, c] = await Promise.all([
-        axios.get(`${API}/connection/users`, { withCredentials: true }),
-        axios.get(`${API}/connection/requests/received`, { withCredentials: true }),
-        axios.get(`${API}/connection/connections`, { withCredentials: true }),
+      const [u, r] = await Promise.all([
+        axios.get(ENDPOINTS.users, { withCredentials: true }),
+        axios.get(ENDPOINTS.received, { withCredentials: true }),
       ]);
+
       setUsers(u.data.users || []);
-      setRequests(r.data.requests || []);
-      setConnections(c.data.connections || []);
-    } catch (error) {
-      console.error("Fetch failed:", error.response?.data || error.message);
+      setReceived(r.data.requests || []);
+    } catch (err) {
+      console.error("Unable to fetch connections:", err.response?.data || err.message);
+      setError(err.response?.data?.message || "Unable to load connections.");
     } finally {
-      if (showLoading) setLoading(false);
+      setLoadingRequests(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  useEffect(() => {
-    if (!notification) return;
-    const timer = setTimeout(() => setNotification(""), 5000);
-    return () => clearTimeout(timer);
-  }, [notification]);
+    fetchRequests();
+  }, [fetchRequests]);
 
   useEffect(() => {
     if (!socket) return;
-    const events = {
-      "new connection request": (data) => {
-        setNotification(`${data.fullName} sent you a connection request.`);
-        setActiveTab("requests");
-        fetchData(false);
-      },
-      "connection request accepted": (data) => {
-        setNotification(`${data.fullName || "Someone"} accepted your connection request.`);
-        fetchData(false);
-      },
-      "connection request rejected": () => {
-        setNotification("Your connection request was rejected.");
-        fetchData(false);
-      },
-      "connection request cancelled": () => {
-        setNotification("A connection request was cancelled.");
-        fetchData(false);
-      },
-    };
-    Object.entries(events).forEach(([event, handler]) => socket.on(event, handler));
-    return () => Object.entries(events).forEach(([event, handler]) => socket.off(event, handler));
-  }, [socket, fetchData]);
 
-  const handleAction = async (id, action) => {
+    const refresh = () => fetchRequests();
+    const events = [
+      "new connection request",
+      "connection request accepted",
+      "connection request rejected",
+      "connection request cancelled",
+    ];
+
+    events.forEach((event) => socket.on(event, refresh));
+    return () => events.forEach((event) => socket.off(event, refresh));
+  }, [socket, fetchRequests]);
+
+  const sent = users.filter((person) => person.requestStatus === "pending");
+
+  const results = users.filter((person) => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return false;
+
+    return (
+      person.fullName?.toLowerCase().includes(q) ||
+      person.email?.toLowerCase().includes(q)
+    );
+  });
+
+  const handleConnect = async (person) => {
+    setError("");
+    setBusyId(person._id);
+
     try {
-      setActionLoading(id);
-      const url = `${API}/connection/${id}/${action}`;
-      if (action === "send") {
-        await axios.post(url, {}, { withCredentials: true });
-      } else if (action === "accept") {
+      await axios.post(
+        ENDPOINTS.action(person._id, "send"),
+        {},
+        { withCredentials: true }
+      );
+      await fetchRequests();
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to send request.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const runRequestAction = async (person, action) => {
+    setError("");
+    setBusyId(person._id);
+
+    try {
+      const url = ENDPOINTS.action(person._id, action);
+
+      if (action === "accept") {
         await axios.put(url, {}, { withCredentials: true });
       } else {
         await axios.delete(url, { withCredentials: true });
       }
-      await fetchData(false);
-    } catch (error) {
-      alert(error.response?.data?.message || "Something went wrong.");
+
+      await fetchRequests();
+
+      if (action === "accept" || action === "reject") {
+        window.dispatchEvent(new Event("nexora:refresh-users"));
+      }
+    } catch (err) {
+      console.error("Request action error:", err.response?.data || err.message);
+      setError(err.response?.data?.message || "Unable to process request.");
     } finally {
-      setActionLoading("");
+      setBusyId(null);
     }
   };
 
-  const sentUsers = users.filter((u) => u.requestStatus === "pending");
-  const suggestedUsers = users.filter((u) => {
-    if (u.requestStatus === "connected") return false;
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return u.fullName?.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q);
-  });
+  const inviteHref =
+    "mailto:?subject=" +
+    encodeURIComponent("Join me on Nexora") +
+    "&body=" +
+    encodeURIComponent("I'm using Nexora to chat. Join me: " + window.location.origin);
 
-  const getInitials = (name = "") =>
-    name.split(" ").filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join("") || "U";
+  const pill = "h-9 px-4 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-60";
 
-  const avatarColors = [
-    "bg-[#4F46E5]", "bg-[#9333EA]", "bg-[#B45309]",
-    "bg-[#0F766E]", "bg-[#0369A1]", "bg-[#BE185D]",
-  ];
+  const renderResult = (person) => {
+    const status = normalizeStatus(person);
 
-  const getAvatarBg = (id = "") => {
-    let sum = 0;
-    for (let i = 0; i < id.length; i += 1) sum += id.charCodeAt(i);
-    return avatarColors[sum % avatarColors.length];
-  };
+    const subline =
+      status === "connected"
+        ? "Already connected"
+        : status === "pending"
+        ? "Request sent"
+        : status === "received"
+        ? "Sent you a request"
+        : person.email || "";
 
-  const renderAvatar = (user, sizeClass = "w-12 h-12 text-sm") => {
-    const src = user.avatar?.url || user.avatar;
-    if (src) {
-      return <img src={src} alt={user.fullName} className={`${sizeClass} rounded-full object-cover shrink-0 ring-2 ring-white shadow-sm`} />;
-    }
     return (
-      <div className={`${sizeClass} ${getAvatarBg(user._id || user.fullName)} rounded-full flex items-center justify-center text-white font-semibold shrink-0 select-none ring-2 ring-white shadow-sm`}>
-        {getInitials(user.fullName)}
+      <div key={person._id} className="flex items-center gap-3 rounded-xl border border-[#E2EBE8] bg-white p-3">
+        <Avatar person={person} />
+
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-[#183536]">{person.fullName}</p>
+          <p className="mt-0.5 truncate text-xs text-[#82918F]">{subline}</p>
+        </div>
+
+        {status === "none" && (
+          <button
+            onClick={() => handleConnect(person)}
+            disabled={busyId === person._id}
+            className={`${pill} bg-[#0F766E] text-white active:bg-[#0D6B64]`}
+          >
+            {busyId === person._id ? <Loader2 size={15} className="animate-spin" /> : "Connect"}
+          </button>
+        )}
+
+        {status === "pending" && (
+          <span className="px-2 text-sm font-medium text-[#82918F]">Pending</span>
+        )}
+
+        {status === "connected" && (
+          <span className="flex items-center gap-1 px-2 text-xs font-semibold text-emerald-600">
+            <Check size={15} /> Connected
+          </span>
+        )}
+
+        {status === "received" && (
+          <button
+            onClick={() => setTab("requests")}
+            className={`${pill} bg-[#E8F4F1] text-[#087E78]`}
+          >
+            Respond
+          </button>
+        )}
       </div>
     );
   };
 
-  const tabMeta = {
-    requests: { title: "Connections", subtitle: "People who want to connect with you." },
-    sent: { title: "Connections", subtitle: "Requests you have sent." },
-    connections: { title: "Connections", subtitle: "People you are connected with." },
-  };
-
-  const renderMainList = () => {
-    if (loading) {
-      return (
-        <div className="flex items-center justify-center rounded-2xl border border-[#E2EBE8] bg-white py-20 shadow-sm">
-          <Loader2 className="animate-spin text-[#0A5C5B]" size={30} />
-        </div>
-      );
-    }
-
-    if (activeTab === "requests") {
-      if (requests.length === 0) {
-        return (
-          <div className="rounded-2xl border border-dashed border-[#D6E4E0] bg-white px-6 py-16 text-center shadow-sm">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F4F1] text-[#0A5C5B]"><Users size={25} /></div>
-            <p className="mt-4 text-base font-semibold text-[#183536]">No pending requests</p>
-            <p className="mt-1 text-sm text-[#899A96]">New connection requests will appear here.</p>
-          </div>
-        );
-      }
-
-      return (
-        <div className="space-y-3">
-          {requests.map((user) => {
-            const busy = actionLoading === user._id;
-            const isConnected = user.requestStatus === "connected";
-            return (
-              <div key={user._id} className="group flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 shadow-sm transition duration-200 hover:border-[#B9D8D0] hover:shadow-md sm:px-5 sm:py-5">
-                <div className="flex min-w-0 items-center gap-4">
-                  {renderAvatar(user)}
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-[#183536] sm:text-base">{user.fullName}</p>
-                    <p className="mt-1 text-xs text-[#71817D]">{isConnected ? "Wants to connect · Connected" : "Wants to connect"}</p>
-                    <p className="mt-1 truncate text-xs text-[#9BAAA6]">{isConnected ? "Accepted a moment ago" : user.email}</p>
-                  </div>
-                </div>
-                {isConnected ? (
-                  <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F4F1] px-3 py-1.5 text-xs font-semibold text-[#0A5C5B]"><Check size={14} /> Connected</span>
-                    <button onClick={() => navigate("/chat")} className="rounded-xl border border-[#D1E2DD] bg-white px-4 py-2 text-xs font-semibold text-[#176B69] transition hover:bg-[#E8F4F1]">Say hello</button>
-                  </div>
-                ) : (
-                  <div className="flex shrink-0 items-center gap-2">
-                    <button onClick={() => handleAction(user._id, "accept")} disabled={busy} className="rounded-xl bg-[#0A5C5B] px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#084B4A] disabled:opacity-50">{busy ? "..." : "Accept"}</button>
-                    <button onClick={() => handleAction(user._id, "reject")} disabled={busy} className="rounded-xl border border-[#DCE5E3] bg-white px-4 py-2 text-xs font-semibold text-[#64736F] transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50">Reject</button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
-
-    if (activeTab === "sent") {
-      if (sentUsers.length === 0) {
-        return (
-          <div className="rounded-2xl border border-dashed border-[#D6E4E0] bg-white px-6 py-16 text-center shadow-sm">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F4F1] text-[#0A5C5B]"><MessageSquare size={25} /></div>
-            <p className="mt-4 text-base font-semibold text-[#183536]">No sent requests</p>
-            <p className="mt-1 text-sm text-[#899A96]">The requests you send will appear here.</p>
-          </div>
-        );
-      }
-
-      return (
-        <div className="space-y-3">
-          {sentUsers.map((user) => {
-            const busy = actionLoading === user._id;
-            return (
-              <div key={user._id} className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 shadow-sm transition hover:border-[#B9D8D0] hover:shadow-md sm:px-5 sm:py-5">
-                <div className="flex min-w-0 items-center gap-4">
-                  {renderAvatar(user)}
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-[#183536] sm:text-base">{user.fullName}</p>
-                    <p className="mt-1 truncate text-xs text-[#899A96]">{user.email}</p>
-                    <span className="mt-2 inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700">Request pending</span>
-                  </div>
-                </div>
-                <button onClick={() => handleAction(user._id, "cancel")} disabled={busy} className="shrink-0 rounded-xl border border-[#DCE5E3] bg-white px-4 py-2 text-xs font-semibold text-[#64736F] transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:opacity-50">{busy ? "..." : "Cancel"}</button>
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
-
-    if (connections.length === 0) {
-      return (
-        <div className="rounded-2xl border border-dashed border-[#D6E4E0] bg-white px-6 py-16 text-center shadow-sm">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F4F1] text-[#0A5C5B]"><Users size={25} /></div>
-          <p className="mt-4 text-base font-semibold text-[#183536]">No connections yet</p>
-          <p className="mt-1 text-sm text-[#899A96]">Connect with people to start chatting.</p>
-        </div>
-      );
-    }
+  const renderRequest = (person, side) => {
+    const busy = busyId === person._id;
 
     return (
-      <div className="space-y-3">
-        {connections.map((user) => (
-          <div key={user._id} className="flex items-center justify-between gap-4 rounded-2xl border border-[#E2EBE8] bg-white p-4 shadow-sm transition hover:border-[#B9D8D0] hover:shadow-md sm:px-5 sm:py-5">
-            <div className="flex min-w-0 items-center gap-4">
-              {renderAvatar(user)}
-              <div className="min-w-0">
-                <p className="truncate text-sm font-bold text-[#183536] sm:text-base">{user.fullName}</p>
-                <p className="mt-1 truncate text-xs text-[#899A96]">{user.email}</p>
-                <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#E8F4F1] px-2.5 py-1 text-[10px] font-semibold text-[#0A5C5B]"><Check size={11} /> Connected</span>
-              </div>
-            </div>
-            <button onClick={() => navigate("/chat")} className="shrink-0 rounded-xl border border-[#D1E2DD] bg-white px-4 py-2 text-xs font-semibold text-[#176B69] transition hover:bg-[#E8F4F1]">Message</button>
+      <div key={person._id} className="flex items-center gap-3 rounded-xl border border-[#E2EBE8] bg-white p-3">
+        <Avatar person={person} />
+
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-[#183536]">{person.fullName}</p>
+          <p className="mt-0.5 truncate text-xs text-[#82918F]">{person.email || ""}</p>
+        </div>
+
+        {side === "received" ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              onClick={() => runRequestAction(person, "reject")}
+              disabled={busy}
+              aria-label="Reject request"
+              className="h-9 w-9 rounded-lg border border-[#E2EBE8] bg-white text-[#82918F] flex items-center justify-center active:bg-red-50 active:text-red-500 disabled:opacity-60"
+            >
+              {busy ? <Loader2 size={15} className="animate-spin" /> : <X size={17} />}
+            </button>
+
+            <button
+              onClick={() => runRequestAction(person, "accept")}
+              disabled={busy}
+              className={`${pill} bg-[#0F766E] text-white active:bg-[#0D6B64]`}
+            >
+              {busy ? <Loader2 size={15} className="animate-spin" /> : "Accept"}
+            </button>
           </div>
-        ))}
+        ) : (
+          <button
+            onClick={() => runRequestAction(person, "cancel")}
+            disabled={busy}
+            className={`${pill} border border-[#E2EBE8] bg-white text-[#82918F] active:bg-[#F1F5F4]`}
+          >
+            {busy ? <Loader2 size={15} className="animate-spin" /> : "Cancel"}
+          </button>
+        )}
       </div>
     );
   };
-
-  const tabButtonClass = (tab) =>
-    `group flex min-h-[58px] flex-1 items-center justify-center gap-2.5 rounded-xl border px-3 py-3 text-sm font-semibold transition-all duration-200 sm:flex-none sm:min-w-[145px] ${
-      activeTab === tab
-        ? "border-[#0A5C5B] bg-[#0A5C5B] text-white shadow-md shadow-[#0A5C5B]/15"
-        : "border-transparent bg-transparent text-[#71817D] hover:border-[#D7E8E2] hover:bg-[#F0F7F4] hover:text-[#176B69]"
-    }`;
-
-  const countClass = (tab) =>
-    `flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[11px] font-bold transition ${
-      activeTab === tab ? "bg-white/20 text-white" : "bg-[#E8F4F1] text-[#0A5C5B] group-hover:bg-[#D9EEE7]"
-    }`;
 
   return (
-    <div className="flex min-h-screen w-full bg-[#F3F7F6] text-[#183536]">
-      <aside className="sticky top-0 flex h-screen w-12 shrink-0 flex-col items-center justify-between border-r border-white/[0.08] bg-[#082123] py-3.5 text-white">
-        <div className="flex flex-col items-center gap-4">
-          <button type="button" onClick={() => navigate("/chat")} aria-label="Nexora home" className="flex items-center justify-center rounded-lg">
-            <NexoraMark className="h-8 w-8" />
-          </button>
-          <button type="button" onClick={() => navigate("/chat")} aria-label="Chats" title="Chats" className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8FA8AA] transition hover:bg-white/10 hover:text-white">
-            <MessageSquare size={17} />
-          </button>
-          <button type="button" onClick={() => setActiveTab("requests")} aria-label="Connections and requests" title="Connections & requests" className="relative flex h-9 w-9 items-center justify-center rounded-lg bg-white/15 text-white transition">
-            <Users size={17} />
-            {requests.length > 0 && <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F59E0B] px-1 text-[10px] font-bold text-[#111827]">{requests.length > 99 ? "99+" : requests.length}</span>}
-          </button>
-        </div>
-        <button type="button" onClick={() => navigate("/profile")} aria-label="Profile" title="Profile" className="flex h-9 w-9 items-center justify-center rounded-lg text-[#8FA8AA] transition hover:bg-white/10 hover:text-white">
-          <UserRound size={17} />
-        </button>
-      </aside>
+    <div className="h-[100dvh] w-full bg-[#EEF3F2] text-[#183536] flex flex-col lg:items-center lg:justify-center lg:p-6">
+      <div className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#EEF3F2] lg:max-w-[560px] lg:flex-none lg:h-[min(760px,92dvh)] lg:rounded-3xl lg:border lg:border-white/80 lg:shadow-[0_25px_80px_-20px_rgba(16,56,59,0.25)]">
+        <header className="shrink-0 bg-white pt-[env(safe-area-inset-top)]">
+          <div className="flex h-14 items-center gap-3 px-4">
+            <button
+              onClick={() => navigate("/chat")}
+              aria-label="Back to chats"
+              className="-ml-2 h-10 w-10 rounded-xl flex items-center justify-center text-[#405755] active:bg-[#F1F5F4]"
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <h1 className="text-base font-bold">
+              {tab === "add" ? "Add connection" : "Connection requests"}
+            </h1>
+          </div>
 
-      <main className="min-w-0 flex-1 px-4 py-6 sm:px-7 sm:py-8 lg:px-10 lg:py-10">
-        <div className="mx-auto max-w-7xl">
-          {notification && (
-            <div className="mb-6 flex items-center justify-between gap-3 rounded-2xl border border-[#CFE3DC] bg-white px-5 py-4 text-sm text-[#315352] shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E8F4F1] text-[#087E78]"><Check size={18} /></div>
-                <span className="font-medium">{notification}</span>
-              </div>
-              <button onClick={() => setNotification("")} aria-label="Dismiss" className="rounded-lg p-2 text-[#899A96] transition hover:bg-[#F3F7F6] hover:text-[#183536]"><X size={17} /></button>
+          <div className="grid grid-cols-2 border-b border-[#E5ECEA]">
+            {[
+              { id: "add", label: "Add connection", icon: UserPlus },
+              { id: "requests", label: "Requests", icon: Users },
+            ].map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => setTab(id)}
+                className={`relative h-11 flex items-center justify-center gap-2 text-sm font-semibold transition ${
+                  tab === id ? "text-[#087E78]" : "text-[#82918F]"
+                }`}
+              >
+                <Icon size={16} />
+                {label}
+
+                {id === "requests" && received.length > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-amber-400 text-black text-[11px] font-bold flex items-center justify-center">
+                    {received.length > 99 ? "99+" : received.length}
+                  </span>
+                )}
+
+                {tab === id && (
+                  <span className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-[#087E78]" />
+                )}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          {error && (
+            <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-medium text-red-600">
+              <span>{error}</span>
+              <button onClick={() => setError("")} aria-label="Dismiss">
+                <X size={16} />
+              </button>
             </div>
           )}
 
-          <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_340px] xl:gap-9">
-            <div className="min-w-0">
-              <div className="mb-7">
-                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[1.5px] text-[#0A7771]"><Users size={15} /> Your network</div>
-                <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#183536] sm:text-4xl">{tabMeta[activeTab].title}</h1>
-                <p className="mt-2 text-sm text-[#899A96] sm:text-base">{tabMeta[activeTab].subtitle}</p>
-              </div>
-
-              <div className="mb-7 rounded-2xl border border-[#E2EBE8] bg-white p-2.5 shadow-sm">
-                <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                  <button onClick={() => setActiveTab("requests")} className={tabButtonClass("requests")}><span>Requests</span><span className={countClass("requests")}>{requests.length}</span></button>
-                  <button onClick={() => setActiveTab("sent")} className={tabButtonClass("sent")}><span>Sent</span><span className={countClass("sent")}>{sentUsers.length}</span></button>
-                  <button onClick={() => setActiveTab("connections")} className={tabButtonClass("connections")}><span>My connections</span><span className={countClass("connections")}>{connections.length}</span></button>
-                </div>
-              </div>
-
-              <div className="mt-6">{renderMainList()}</div>
-            </div>
-
-            <aside className="w-full overflow-hidden rounded-2xl border border-[#E2EBE8] bg-white shadow-sm">
-              <div className="border-b border-[#E8EFED] px-5 py-5">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E8F4F1] text-[#087E78]"><Users size={21} /></div>
-                  <div>
-                    <h2 className="text-base font-bold text-[#183536]">People you may know</h2>
-                    <p className="mt-0.5 text-xs text-[#899A96]">Find people and start connecting.</p>
-                  </div>
-                </div>
-                <div className="mt-5 flex h-11 items-center gap-3 rounded-xl border border-[#E2EBE8] bg-[#F7FAF9] px-3.5 transition focus-within:border-[#80BDB2] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#087E78]/5">
-                  <Search size={17} className="shrink-0 text-[#9BAAA6]" />
-                  <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or email" className="w-full bg-transparent text-sm text-[#183536] outline-none placeholder:text-[#A0AEAB]" />
-                </div>
-              </div>
-
-              <div className="max-h-[600px] space-y-1 overflow-y-auto p-4">
-                {suggestedUsers.length === 0 ? (
-                  <div className="py-10 text-center">
-                    <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#F0F7F4] text-[#8BA9A1]"><Search size={21} /></div>
-                    <p className="mt-3 text-sm font-semibold text-[#64736F]">No people found</p>
-                    <p className="mt-1 text-xs text-[#A0AEAB]">Try another name or email.</p>
-                  </div>
-                ) : (
-                  suggestedUsers.map((user) => {
-                    const busy = actionLoading === user._id;
-                    const isPending = user.requestStatus === "pending";
-                    const isReceived = user.requestStatus === "received";
-                    return (
-                      <div key={user._id} className="flex items-center justify-between gap-3 rounded-xl p-2.5 transition hover:bg-[#F3F8F6]">
-                        <div className="flex min-w-0 items-center gap-3">
-                          {renderAvatar(user, "w-10 h-10 text-xs")}
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-[#183536]">{user.fullName}</p>
-                            <p className="mt-1 truncate text-[11px] text-[#9BAAA6]">{isPending ? "Request sent" : user.email}</p>
-                          </div>
-                        </div>
-                        {isPending ? (
-                          <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1.5 text-[10px] font-semibold text-amber-700">Pending</span>
-                        ) : isReceived ? (
-                          <button onClick={() => handleAction(user._id, "accept")} disabled={busy} className="shrink-0 rounded-lg bg-[#0A5C5B] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#084B4A] disabled:opacity-50">{busy ? "..." : "Accept"}</button>
-                        ) : (
-                          <button onClick={() => handleAction(user._id, "send")} disabled={busy} className="shrink-0 rounded-lg border border-[#CFE0DA] bg-white px-3 py-2 text-xs font-semibold text-[#176B69] transition hover:border-[#087E78] hover:bg-[#E8F4F1] disabled:opacity-50">{busy ? "..." : "Connect"}</button>
-                        )}
-                      </div>
-                    );
-                  })
+          {tab === "add" ? (
+            <>
+              <div className="flex h-12 items-center gap-2.5 rounded-xl border border-[#DCE7E4] bg-white px-3 transition focus-within:border-[#087E78] focus-within:ring-4 focus-within:ring-[#087E78]/10">
+                <Search size={17} className="shrink-0 text-[#91A09E]" />
+                <input
+                  autoFocus
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search by name or email"
+                  className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-[#A0AEAB]"
+                />
+                {query && (
+                  <button onClick={() => setQuery("")} aria-label="Clear search" className="text-[#91A09E]">
+                    <X size={16} />
+                  </button>
                 )}
               </div>
 
-              <div className="border-t border-[#E8EFED] bg-[#F8FBFA] px-5 py-3">
-                <p className="text-center text-[11px] font-medium text-[#9BAAA6]">Nexora · Connect Beyond Boundaries</p>
+              <p className="mt-2 px-1 text-xs text-[#82918F]">
+                Search by name or email. They'll get a request they can accept or reject.
+              </p>
+
+              {query.trim().length >= 2 && results.length === 0 && !loadingRequests && (
+                <p className="py-12 text-center text-sm text-[#82918F]">
+                  No people found for “{query.trim()}”.
+                </p>
+              )}
+
+              {results.length > 0 && (
+                <>
+                  <p className="mb-2 mt-5 px-1 text-[11px] font-semibold uppercase tracking-wide text-[#82918F]">
+                    Results
+                  </p>
+                  <div className="space-y-2.5">{results.map(renderResult)}</div>
+                </>
+              )}
+
+              {query.trim().length < 2 && (
+                <div className="py-14 text-center">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E5F0ED]">
+                    <UserPlus size={24} className="text-[#087E78]" />
+                  </div>
+                  <p className="mt-4 text-sm text-[#82918F]">
+                    Type at least 2 letters to find people.
+                  </p>
+                </div>
+              )}
+            </>
+          ) : loadingRequests ? (
+            <div className="flex justify-center py-12">
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#087E78] border-t-transparent" />
+            </div>
+          ) : received.length === 0 && sent.length === 0 ? (
+            <div className="py-14 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E5F0ED]">
+                <Users size={24} className="text-[#087E78]" />
               </div>
-            </aside>
-          </div>
+              <p className="mt-4 text-sm text-[#82918F]">No pending requests.</p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {received.length > 0 && (
+                <section>
+                  <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-[#82918F]">
+                    Received · {received.length}
+                  </p>
+                  <div className="space-y-2.5">
+                    {received.map((person) => renderRequest(person, "received"))}
+                  </div>
+                </section>
+              )}
+
+              {sent.length > 0 && (
+                <section>
+                  <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-[#82918F]">
+                    Sent · {sent.length}
+                  </p>
+                  <div className="space-y-2.5">
+                    {sent.map((person) => renderRequest(person, "sent"))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
         </div>
-      </main>
+
+        {tab === "add" && (
+          <footer className="shrink-0 border-t border-[#E5ECEA] bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <a
+              href={inviteHref}
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#0F766E] text-sm font-semibold text-[#0F766E] active:bg-[#E8F4F1]"
+            >
+              <Mail size={17} />
+              Invite a friend by email
+            </a>
+          </footer>
+        )}
+      </div>
     </div>
   );
 }

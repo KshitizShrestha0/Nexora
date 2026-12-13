@@ -26,15 +26,14 @@ export const AuthProvider = ({ children }) => {
   }, [fetchUser]);
 
   const logout = async () => {
-    try {
-      await axios.post(`${API}/user/sign-out`, {}, { withCredentials: true });
-      setUser(null);
-    } catch (error) {
-      console.error("Logout error:", error);
-      throw error;
-    }
-  };
-
+  try {
+    await axios.post(`${API}/user/sign-out`, {}, {
+      withCredentials: true,
+    });
+  } finally {
+    setUser(null);
+  }
+};
   const value = { user, setUser, loading, fetchUser, logout, isAuthenticated: !!user };
 
   return (
