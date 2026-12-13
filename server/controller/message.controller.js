@@ -33,36 +33,79 @@ export const getAllUsers = catchAsyncError(async (req, res) => {
     const connectedUsers = myUser.connections;
     const connectionIds = connectedUsers.map((user) => user._id);
 
-    const unreadCounts = await Message.aggregate([
-        {
-            $match: {
-                senderId: { $in: connectionIds },
-                receiverId: myUser._id,
-                isRead: { $ne: true },
+    const [unreadCounts, latestMessages] = await Promise.all([
+        Message.aggregate([
+            {
+                $match: {
+                    senderId: { $in: connectionIds },
+                    receiverId: myUser._id,
+                    isRead: { $ne: true },
+                },
             },
-        },
-        {
-            $group: {
-                _id: "$senderId",
-                count: { $sum: 1 },
+            {
+                $group: {
+                    _id: "$senderId",
+                    count: { $sum: 1 },
+                },
             },
-        },
+        ]),
+        Message.aggregate([
+            {
+                $match: {
+                    $or: [
+                        {
+                            senderId: myUser._id,
+                            receiverId: { $in: connectionIds },
+                        },
+                        {
+                            senderId: { $in: connectionIds },
+                            receiverId: myUser._id,
+                        },
+                    ],
+                },
+            },
+            { $sort: { createdAt: -1 } },
+            {
+                $group: {
+                    _id: {
+                        $cond: [
+                            { $eq: ["$senderId", myUser._id] },
+                            "$receiverId",
+                            "$senderId",
+                        ],
+                    },
+                    lastMessage: {
+                        $first: {
+                            text: "$text",
+                            media: "$media",
+                            createdAt: "$createdAt",
+                            senderId: "$senderId",
+                        },
+                    },
+                },
+            },
+        ]),
     ]);
 
-    const countMap = {};
-
+    const unreadMap = {};
     unreadCounts.forEach((item) => {
-        countMap[item._id.toString()] = item.count;
+        unreadMap[item._id.toString()] = item.count;
     });
 
-    const usersWithUnreadCount = connectedUsers.map((user) => ({
+    const messageMap = {};
+    latestMessages.forEach((item) => {
+        messageMap[item._id.toString()] = item.lastMessage;
+    });
+
+    const usersWithDetails = connectedUsers.map((user) => ({
         ...user.toObject(),
-        unreadCount: countMap[user._id.toString()] || 0,
+        unreadCount: unreadMap[user._id.toString()] || 0,
+        lastMessage: messageMap[user._id.toString()] || null,
     }));
 
     res.status(200).json({
         success: true,
-        users: usersWithUnreadCount,
+        users: usersWithDetails,
     });
 });
 
